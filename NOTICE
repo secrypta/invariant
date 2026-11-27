@@ -40,5 +40,17 @@ their own licenses, preserved alongside the sources:
     only (OpenZeppelin, MIT; @venusprotocol governance/oracle/solidity-utilities, BSD-3-Clause).
     https://github.com/VenusProtocol/venus-protocol
 
-These vendored trees are verbatim third-party source and remain under their own licenses;
-all other source authored in this repository is original work under MIT.
+  - Sperax USDs - the real rebasing token used by the rebasing TIER-2 real-fit example. License: MIT
+    (SPDX preserved verbatim). Compiler solc 0.8.19; flattened, self-contained.
+      - fixed (real, verbatim): Sperax USDs implementation on Arbitrum (chain 42161), address
+        0x67b58013742ce6Bb0Cdc2EF3CE0A35c1d2F5f3c2 (Sourcify-verified 2024-08-08),
+        sha256 e1ef85c8bd4f5e82843769789d844073a48192f0f98c405d7fa45790550e7933,
+        vendored verbatim at poc-rebasing-real/vendor/fix/USDs.sol.
+      - vulnerable (RECONSTRUCTION, not real source): the fixed source with a minimal, documented one-site
+        reintroduction of the documented Feb-2023 credits-mispricing bug, vendored at
+        poc-rebasing-real/vendor/vuln/USDs.sol. This side is NOT verbatim upstream source; it is our
+        reconstruction (TIER-2). See poc-rebasing-real/PROVENANCE.md.
+
+These vendored trees are verbatim third-party source and remain under their own licenses (except the
+reconstructed rebasing vulnerable side, noted above); all other source authored in this repository is
+original work under MIT.

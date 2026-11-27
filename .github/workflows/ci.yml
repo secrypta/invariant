@@ -1,0 +1,51 @@
+name: CI
+
+# reproducibility gate.
+# "The experiment leads": the harness must RE-DISCOVER the donation/inflation bug on a
+# vulnerable ERC-4626 target and stay SILENT on a correct fix. CI asserts the verdict
+# PATTERN (vuln breaks the gate / fix holds / deterministic repros reproduce), never the
+# magnitudes - fuzz magnitudes are path-dependent, the pattern is structural.
+#
+# solc (0.8.24) and the fuzz seed (0x4136) are pinned in poc-erc4626/foundry.toml.
+# The pattern is seed-independent (verified on 0x4136 and 0x9999).
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  erc4626:
+    name: ERC-4626 both-run
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: poc-erc4626
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: "1.5.1"   # parity with the reference dev build (forge 1.5.1-stable)
+
+      - name: Build
+        run: forge build
+
+      - name: Fix target stays silent (OZVault offset=3 - all invariants hold)
+        run: forge test --match-contract OZVaultInvariant
+
+      - name: Deterministic repros reproduce
+        run: forge test --match-path 'test/*.repro.t.sol'
+
+      - name: Vulnerable target breaks the gate (bug is re-discovered)
+        run: |
+          if forge test --match-contract NaiveVaultInvariant; then
+            echo "::error::NaiveVault did NOT break any invariant - the tool went SILENT on a known bug (false negative)"
+            exit 1
+          fi
+          echo "OK: NaiveVault broke the invariant gate as expected (bug re-discovered)"

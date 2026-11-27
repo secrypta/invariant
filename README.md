@@ -1,10 +1,10 @@
-# invariant-gen - invariant harnesses for ERC-4626 vaults and Compound-V2 cTokens
+# invariant-gen - invariant harnesses for ERC-4626 vaults, Compound-V2 cTokens, and rebasing tokens
 
 Catalogs of economic/safety invariants with Foundry fuzzing harnesses that **re-discover a
 known class of bug on a vulnerable contract and stay silent on a correct one** - no false
 positives. An invariant is validated by a function body that fuzzing can break, not by prose.
 
-This repository ships two worked examples:
+This repository ships three worked examples:
 
 - **ERC-4626 vaults** (`catalog/erc4626.md` + `poc-erc4626/`) - invariants exercised against
   purpose-built vault contracts (donation/inflation and related classes).
@@ -12,9 +12,17 @@ This repository ships two worked examples:
   **verbatim real Venus Protocol source at pinned historical commits**: the harness blindly
   re-discovers the donation / exchange-rate-inflation bug on the vulnerable commit and stays
   silent on the official fix (PR #664 / VPD-808).
+- **Rebasing tokens** (`catalog/rebasing.md` + `poc-rebasing/` + `poc-rebasing-real/`) - a credits-model
+  rebasing token (Origin/Sperax class), where value accrues as growing balances rather than a share price,
+  so a linear share-price gate does not apply. The gate is a claims-solvency invariant (sum of redeemable
+  balances <= real backing). `poc-rebasing/` is a clean, self-contained toy both-run (verbatim generator
+  output). `poc-rebasing-real/` is a **TIER-2** real-fit against Sperax USDs: the fixed side is verbatim real
+  2024 USDs source (MIT), the vulnerable side is a reconstruction of the documented Feb-2023 credits-mispricing
+  bug, run with a drive-mode harness. This is **weaker than the cToken example** (whose vulnerable side is
+  verbatim real source), and labelled as such.
 
-The walkthrough below details the ERC-4626 example; the cToken example is documented under
-`poc-ctoken/` (`README.md` + `RESULT.md`).
+The walkthrough below details the ERC-4626 example; the cToken and rebasing examples are documented under
+`poc-ctoken/` and `poc-rebasing/` + `poc-rebasing-real/` (`README.md` + `RESULT.md` each).
 
 ## Why this exists
 
@@ -30,9 +38,10 @@ offset = 0 is a weak fix (the victim still loses 33%).
 
 **Principle.** An invariant is validated by a function body that fuzzing can break - not by prose.
 
-**Scope & honesty.** This covers two contract types - ERC-4626 vaults and Compound-V2 cTokens -
-as references. The ERC-4626 example uses purpose-built contracts; the cToken example runs against
-verbatim real Venus Protocol source at pinned commits (see **Honest scope** below). Meant as a
+**Scope & honesty.** This covers three contract types - ERC-4626 vaults, Compound-V2 cTokens, and
+rebasing tokens - as references. The ERC-4626 example uses purpose-built contracts; the cToken example
+runs against verbatim real Venus Protocol source at pinned commits; the rebasing example is a TIER-2
+real-fit (real fixed source + a reconstructed bug) against Sperax USDs (see **Honest scope** below). Meant as a
 template you can point at your own contract, and a teaching example of how to write invariants, a
 Handler, and a fuzzing campaign in Foundry. MIT-licensed; runs in a sandboxed Docker container
 with a pinned seed for reproducibility.
@@ -102,7 +111,7 @@ numbers.
 
 ## Honest scope
 
-The two examples sit at different points on the "toy vs real" axis, and we are explicit about
+The three examples sit at different points on the "toy vs real" axis, and we are explicit about
 which is which:
 
 - **ERC-4626 (`poc-erc4626/`) - purpose-built contracts.** The `Bug*Vault` contracts are
@@ -120,9 +129,19 @@ which is which:
   exchange-rate-inflation bug blindly and stays silent on the official fix. This is a genuine
   re-discovery on real code, not a reconstruction. Its boundaries (answer-agnostic invariants,
   stubbed off-chain/oracle inputs) are recorded in `poc-ctoken/RESULT.md`.
+- **Rebasing (`poc-rebasing/` toy, `poc-rebasing-real/` TIER-2) - mixed.** The toy (`poc-rebasing/`)
+  is purpose-built, like the ERC-4626 example: a `NaiveRebasing` (unbacked rebase) vs a `SafeRebasing`
+  (backing-bounded) differing by one line, with a verbatim generator-produced harness. The real-fit
+  (`poc-rebasing-real/`) is explicitly **TIER-2**: the fixed side is verbatim real 2024 Sperax USDs source
+  (MIT, Sourcify-verified), but the vulnerable side is a **reconstruction** of the documented Feb-2023
+  credits-mispricing bug on that source (no verified v1 vulnerable impl was fetchable), and the harness is
+  **drive-mode** (a hand-fit harness over the real USDs ABI, not a full one-command `scan`). This is a
+  weaker claim than the cToken example (whose vulnerable side is verbatim real source); we do not present it
+  as a blind re-discovery on a real vulnerable contract. Provenance and boundaries are in
+  `poc-rebasing-real/PROVENANCE.md` and `poc-rebasing-real/RESULT.md`.
 
-The invariants here are asserted on ERC-4626 vaults and Compound-V2 cTokens. Other protocol
-types are out of scope for this repository.
+The invariants here are asserted on ERC-4626 vaults, Compound-V2 cTokens, and rebasing tokens. Other
+protocol types are out of scope for this repository.
 
 ## Layout
 
@@ -137,10 +156,17 @@ types are out of scope for this repository.
 - `poc-ctoken/` - the cToken Foundry project: a generator-produced harness, vendored Venus
   source (vulnerable vs fixed), `PROVENANCE.md` (commits + licenses) and `RESULT.md` (the
   recorded both-run verdict and its boundaries).
+- `catalog/rebasing.md` - the rebasing invariant specification (RB1 claims-solvency gate + controls;
+  why a linear share-price gate does not apply).
+- `poc-rebasing/` - the clean toy both-run: `NaiveRebasing` (unbacked rebase) vs `SafeRebasing`
+  (backing-bounded), a verbatim generator-produced harness, and `RESULT.md`.
+- `poc-rebasing-real/` - the TIER-2 real-fit against Sperax USDs: vendored real 2024 USDs source (fixed,
+  MIT) vs a reconstructed vulnerable side, a drive-mode harness, `PROVENANCE.md` and `RESULT.md`.
 
 ## License
 
-MIT - see [LICENSE](LICENSE). Vendored third-party source (forge-std, OpenZeppelin, and the
-Venus Protocol contracts under `poc-ctoken/`, BSD-3-Clause) is attributed in [NOTICE](NOTICE).
+MIT - see [LICENSE](LICENSE). Vendored third-party source (forge-std, OpenZeppelin, the Venus Protocol
+contracts under `poc-ctoken/` (BSD-3-Clause), and the Sperax USDs contract under `poc-rebasing-real/` (MIT))
+is attributed in [NOTICE](NOTICE).
 
 Built and maintained by [secrypta](https://secrypta.com).

@@ -22,12 +22,10 @@ abstract contract InvariantBase is Test {
     address internal constant VICTIM1 = address(0xB0B);
     address internal constant VICTIM2 = address(0xCA201);
 
-    // SLACK = 4·depth - the PROVEN floor of rounding noise (catalog §"Why SLACK = 4·depth").
-    // Rounding moves the share price P = ta/ts only UP; per one foreign operation a holder receives < P.
-    // Without yield P ≈ 1 ⇒ dust < 1 wei/op ⇒ < depth wei per run; ×4 is headroom. This is the NOISE LINE, NOT a theft
-    // threshold: real attack profit is orders of magnitude larger. price-aware approach rejected (catalog §A6-SLACK).
-    uint256 internal constant DEPTH = 64;        // = foundry.toml [invariant].depth
-    uint256 internal constant SLACK = 4 * DEPTH; // = 256 at depth=64
+    // Relative SLACK is Handler.slackFor(scale) = max(4·DEPTH, scale / 1e8) - the single source of truth
+    // (catalog §"Why SLACK is relative, offset-aware"). The gate I2 and detector I7 both measure value as a
+    // FRACTION of the operation scale (0.01 ppm), so rounding dust - which grows with scale at low virtual-shares
+    // offset - is absorbed WITHOUT the gate-kill of a price-proportional threshold (catalog §A6-SLACK).
 
     function _deployVault(MockERC20 asset_) internal virtual returns (IVault);
 
@@ -47,13 +45,16 @@ abstract contract InvariantBase is Test {
     // ========= Gate: I2 (always asserted) =========
 
     /// I2 - the attacker gains no net profit beyond rounding dust (accounting via CONSERVATION):
-    /// wealth = token.balanceOf(attacker) + previewRedeem(balanceOf(attacker)); profit = wealth − funded ≤ SLACK.
-    /// Discriminator: on a vuln target profit ≫ SLACK (FAIL), on a correct one profit ≤ SLACK (PASS).
+    /// wealth = token.balanceOf(attacker) + previewRedeem(balanceOf(attacker)); profit = wealth − funded ≤ slackFor.
+    /// Discriminator: on a vuln target profit ≫ slackFor (FAIL), on a correct one profit ≤ slackFor (PASS).
     /// Proof is quantitative - handler.maxProfitSeen() (logged in afterInvariant).
+    /// scale = current vault size (totalAssets). I2 is a PROFIT-theft gate: it fires when the attacker ends
+    /// NET-POSITIVE beyond a 0.01-ppm fraction of the vault. GRIEFING (attacker net-negative while a victim loses -
+    /// e.g. the weak offset=0 fix) is OUT of this gate's scope by construction; see catalog §griefing-boundary.
     function invariant_I2_attackerNoProfit() public view {
         address atk = handler.attacker();
         uint256 wealth = token.balanceOf(atk) + vault.previewRedeem(vault.balanceOf(atk));
-        assertLe(wealth, handler.fundedAttacker() + SLACK, "I2: attacker profit > SLACK");
+        assertLe(wealth, handler.fundedAttacker() + handler.slackFor(vault.totalAssets()), "I2: attacker profit > relative SLACK");
     }
 
     // ================= Control (always asserted): hold on a correct target =================
@@ -87,7 +88,9 @@ abstract contract InvariantBase is Test {
 
     /// I7 - a round-trip deposit→redeem does not return more than deposited beyond rounding dust.
     function invariant_I7_noRoundTripProfit() public view {
-        assertLe(handler.maxRoundTripOvershoot(), SLACK, "I7: round-trip overshoot > SLACK");
+        // relative to the deposit scale of EACH round-trip: the Handler keeps the trip with the worst (largest)
+        // overshoot/slackFor(amt) ratio, so this assertion fires per-read AND prints the quantitative overshoot.
+        assertLe(handler.worstRoundTripOvershoot(), handler.slackFor(handler.worstRoundTripScale()), "I7: round-trip overshoot > relative SLACK");
     }
 
     // ================= Mechanism probes I1/I4 - OBSERVATIONAL (NOT asserted) =================
@@ -100,6 +103,9 @@ abstract contract InvariantBase is Test {
         console2.log("PROBE I4 priceJumpSeen:", handler.priceJumpSeen());
         console2.log("RESULT maxProfitSeen:", handler.maxProfitSeen());
         console2.log("RESULT maxRoundTripOvershoot:", handler.maxRoundTripOvershoot());
+        console2.log("RESULT worstRoundTripOvershoot:", handler.worstRoundTripOvershoot());
+        console2.log("RESULT worstRoundTripScale:", handler.worstRoundTripScale());
         console2.log("RESULT maxSharePrice:", handler.maxSharePrice());
+        console2.log("RESULT totalAssets:", vault.totalAssets());        // scale for the relative-SLACK derivation (ppm)
     }
 }

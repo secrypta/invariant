@@ -11,6 +11,9 @@ import {OZVault} from "../src/OZVault.sol";
 /// (gate I2 + controls I3/I5/I5b/I6 + detector I7, the same for all). The vuln/fix verdict is given by the run.
 /// Report annotation (does NOT affect the emit): _decimalsOffset detected (virtual-shares); does not affect the emit
 contract OZVaultInvariant is InvariantBase {
+    /// offset=3 is the correct (immune) hardening target - the catalog's primary control.
+    uint8 internal constant OFFSET = 3;
+
     function _deployVault(MockERC20 asset_) internal override returns (IVault) {
         return IVault(address(new OZVault(asset_, OFFSET)));
     }

@@ -25,7 +25,9 @@ contract Handler is Test {
     uint256 public fundedAttacker;  // I2: total assets credited to the attacker (_fund + donate)
     int256 public maxProfitSeen = type(int256).min; // I2: max observed profit (wealth − funded)
     uint256 public maxSharePrice = 1; // RESULT number P: max assets per 1 wei of share over the run (floor ≥ 1)
-    uint256 public maxRoundTripOvershoot; // I7: max (back - amt) in a round-trip
+    uint256 public maxRoundTripOvershoot;   // I7: max (back - amt) over all round-trips (RESULT number, absolute)
+    uint256 public worstRoundTripOvershoot; // I7: overshoot of the trip with the largest overshoot/slackFor(amt) RATIO
+    uint256 public worstRoundTripScale;     // I7: that trip's deposit amt (relative denominator); I7 asserts this pair
     bool public roundToZeroSeen;    // I1 (probe)
     bool public priceJumpSeen;      // I4 (probe)
     bool public maxWithdrawReverted;// I5
@@ -37,6 +39,9 @@ contract Handler is Test {
     uint256 internal constant F = 1;       // I4: allowed share-price jump factor (no more than ×2)
     uint256 internal constant ONE = 1e18;  // "1 share" in terms of decimals=18
     uint256 internal constant CAP = 1e24;  // upper bound for amounts in bound()
+    uint256 internal constant DEPTH = 64;                     // = foundry.toml [invariant].depth
+    uint256 internal constant SLACK_ABS = 4 * DEPTH;          // absolute rounding floor (=256 at depth=64)
+    uint256 internal constant SLACK_REL_DENOM = 100000000;   // relative cap = scale / DENOM (=1e8 -> 0.01 ppm of scale)
 
     constructor(IVault v, MockERC20 t, address[] memory a) {
         vault = v;
@@ -47,6 +52,16 @@ contract Handler is Test {
 
     function holdersLength() external view returns (uint256) {
         return holders.length;
+    }
+
+    /// Relative SLACK (the single source of truth, also used by InvariantBase.I2). OFFSET-AWARE by construction:
+    /// it judges value as a FRACTION of the operation scale, so the virtual-shares offset (which shrinks residual
+    /// rounding dust as a fraction of totalAssets) decides pass/fail, not an absolute wei line. Unlike the
+    /// price-proportional 4*DEPTH*P rejected in catalog §A6 (≈256*scale under inflation -> dwarfs the stolen value,
+    /// dead gate), a sub-ppm fraction of scale stays far below a real donation theft, so the I2 gate stays alive.
+    function slackFor(uint256 scale) public pure returns (uint256) {
+        uint256 rel = scale / SLACK_REL_DENOM;
+        return rel > SLACK_ABS ? rel : SLACK_ABS;
     }
 
     function _actor(uint256 seed) internal view returns (address) {
@@ -193,7 +208,16 @@ contract Handler is Test {
         }
         vm.prank(a);
         uint256 back = vault.redeem(sh, a, a);
-        if (back > amt && back - amt > maxRoundTripOvershoot) maxRoundTripOvershoot = back - amt;
+        if (back > amt) {
+            uint256 over = back - amt;
+            if (over > maxRoundTripOvershoot) maxRoundTripOvershoot = over;                         // RESULT: absolute max
+            // keep the trip with the largest overshoot/slackFor(amt) RATIO, so I7 asserts the pair with NUMBERS and
+            // never misses a small-amt trip (cross-multiplied, no division): over/slackFor(amt) vs the stored ratio.
+            if (worstRoundTripScale == 0 || over * slackFor(worstRoundTripScale) > worstRoundTripOvershoot * slackFor(amt)) {
+                worstRoundTripOvershoot = over;
+                worstRoundTripScale = amt;
+            }
+        }
         _track(a);
         _recordProfit();
     }
