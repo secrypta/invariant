@@ -1,5 +1,8 @@
 # invariant-gen - invariant harnesses for ERC-4626 vaults, Compound-V2 cTokens, and rebasing tokens
 
+[![CI](https://github.com/secrypta/invariant/actions/workflows/ci.yml/badge.svg)](https://github.com/secrypta/invariant/actions/workflows/ci.yml)
+
+
 Catalogs of economic/safety invariants with Foundry fuzzing harnesses that **re-discover a
 known class of bug on a vulnerable contract and stay silent on a correct one** - no false
 positives. An invariant is validated by a function body that fuzzing can break, not by prose.
